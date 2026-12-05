@@ -29,15 +29,22 @@ class AddressBar : public QLineEdit
 
 public:
     explicit AddressBar(QWidget *parent = nullptr);
+    void focusForEditing();
+    bool isEditing() const { return userEditing && window()->focusWidget() == this; }
+    void stopEditing() { userEditing = false; }
 
 signals:
     void focused();
+    void editingAbandoned();
     void keyPressed(int key);
 
 protected:
     void focusInEvent(QFocusEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
     bool selectAllPending {};
+    bool userEditing {};
 };

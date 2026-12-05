@@ -22,14 +22,42 @@
 #include "addressbar.h"
 #include <QKeyEvent>
 #include <QTimer>
+#include <QMouseEvent>
 
 AddressBar::AddressBar(QWidget *parent)
     : QLineEdit(parent)
 {
+    connect(this, &QLineEdit::textEdited, this, [this] { userEditing = true; });
+}
+
+void AddressBar::focusForEditing()
+{
+    setFocus(Qt::ShortcutFocusReason);
+    userEditing = hasFocus();
+    selectAll();
+}
+
+void AddressBar::focusOutEvent(QFocusEvent *event)
+{
+    QLineEdit::focusOutEvent(event);
+    if (userEditing && event->reason() != Qt::PopupFocusReason && event->reason() != Qt::ActiveWindowFocusReason) {
+        stopEditing();
+        emit editingAbandoned();
+    }
+}
+
+void AddressBar::mousePressEvent(QMouseEvent *event)
+{
+    userEditing = true;
+    QLineEdit::mousePressEvent(event);
 }
 
 void AddressBar::focusInEvent(QFocusEvent *event)
 {
+    if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason
+        || event->reason() == Qt::MouseFocusReason) {
+        userEditing = true;
+    }
     QLineEdit::focusInEvent(event);
     emit focused();
     if (event->reason() == Qt::PopupFocusReason) {

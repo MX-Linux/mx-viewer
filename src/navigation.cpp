@@ -70,9 +70,21 @@ WebView *MainWindow::addNewTab(const QUrl &url, bool makeCurrent)
     return view;
 }
 
+void MainWindow::finishAddressEdit()
+{
+    if (addressBar->isEditing()) {
+        addressBar->stopEditing();
+        updateUrl();
+        if (auto *view = currentWebView()) {
+            view->setFocus();
+        }
+    }
+}
+
 // Display a URL in the current view.
 void MainWindow::displaySite(QString url, const QString &title)
 {
+    finishAddressEdit();
     if (url.isEmpty()) {
         url = homeAddress;
     }
@@ -137,6 +149,10 @@ void MainWindow::openFromAddressBarText(const QString &inputText)
     const QString input = inputText.trimmed();
     if (input.isEmpty()) {
         return;
+    }
+    addressBar->stopEditing();
+    if (auto *view = currentWebView()) {
+        view->setFocus();
     }
     // A new address replaces the one still being watched.
     disconnect(typedAddressConn);
@@ -296,6 +312,7 @@ void MainWindow::tabChanged()
                                               palette.color(QPalette::WindowText)));
         }
     }
+    addressBar->stopEditing();
     // As updateUrl() shows it, without a password.
     addressBar->setText(currentWebView()->url().scheme() == "mx-newtab" ? QString() : currentWebView()->url().toDisplayString());
     if (addressBar->text().isEmpty()) {
@@ -428,8 +445,10 @@ void MainWindow::updateUrl()
         return;
     }
     addressBar->show();
-    addressBar->setText(view->url().scheme() == "mx-newtab" ? QString() : view->url().toDisplayString());
-    addressBar->setCursorPosition(0);
+    if (!addressBar->isEditing()) {
+        addressBar->setText(view->url().scheme() == "mx-newtab" ? QString() : view->url().toDisplayString());
+        addressBar->setCursorPosition(0);
+    }
     updateSiteIcon();
     applyZoom();
 }
@@ -504,14 +523,6 @@ void MainWindow::openSavedTab(const QUrl &url, bool makeCurrent)
     addNewTab(url, makeCurrent);
 }
 
-void MainWindow::focusAddressBar()
-{
-    if (addressBar) {
-        addressBar->setFocus(Qt::ShortcutFocusReason);
-        addressBar->selectAll();
-    }
-}
-
 void MainWindow::focusAddressBarIfBlank()
 {
     if (!addressBar) {
@@ -519,7 +530,8 @@ void MainWindow::focusAddressBarIfBlank()
     }
     const QString text = addressBar->text().trimmed();
     if (text.isEmpty() || text == "about:blank") {
-        focusAddressBar();
+        addressBar->setFocus();
+        addressBar->selectAll();
     }
 }
 
@@ -594,6 +606,7 @@ WebView *MainWindow::currentWebView()
 
 void MainWindow::reloadCurrentView()
 {
+    finishAddressEdit();
     auto *view = currentWebView();
     if (!view) {
         return;
@@ -633,7 +646,7 @@ void MainWindow::done(bool ok)
     // The new page has no highlights, so the old count no longer applies.
     if (findBar->isVisible()) {
         findBar->clearResult();
-    } else {
+    } else if (!addressBar->isEditing()) {
         view->setFocus();
     }
     progressBar->setRange(0, 100);

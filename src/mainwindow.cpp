@@ -199,7 +199,7 @@ void MainWindow::addActions()
     auto *addressAction = new QAction(this);
     addressAction->setShortcuts({Qt::CTRL | Qt::Key_L, Qt::Key_F6, Qt::ALT | Qt::Key_D});
     addAction(addressAction);
-    connect(addressAction, &QAction::triggered, this, &MainWindow::focusAddressBar);
+    connect(addressAction, &QAction::triggered, addressBar, &AddressBar::focusForEditing);
 
     auto *nextTabAction = new QAction(this);
     nextTabAction->setShortcut(Qt::CTRL | Qt::Key_PageDown);
@@ -361,6 +361,11 @@ void MainWindow::addNavigationActions()
     // with several windows an application-wide shortcut would be ambiguous and fire nowhere.
     addAction(reloadAction);
     toolBar->addAction(stopAction);
+    connect(toolBar, &QToolBar::actionTriggered, this, [this](QAction *action) {
+        if (action == backAction || action == forwardAction || action == stopAction) {
+            finishAddressEdit();
+        }
+    });
     backAction->setShortcut(QKeySequence::Back);
     forwardAction->setShortcut(QKeySequence::Forward);
     reloadAction->setShortcuts(QKeySequence::Refresh);
@@ -388,6 +393,7 @@ void MainWindow::setupAddressBar()
     historyCompleter->setCompletionMode(QCompleter::PopupCompletion);
     historyCompleter->setFilterMode(Qt::MatchContains);
     addressBar->setCompleter(historyCompleter);
+    connect(addressBar, &AddressBar::editingAbandoned, this, &MainWindow::updateUrl);
     connect(historyCompleter, QOverload<const QString &>::of(&QCompleter::activated), this,
             [this](const QString &text) {
                 addressBar->setText(text);
@@ -763,12 +769,14 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
     }
     if (event->key() == Qt::Key_Left && event->modifiers() == Qt::AltModifier) {
         if (auto *view = currentWebView()) {
+            finishAddressEdit();
             view->back();
         }
         return;
     }
     if (event->key() == Qt::Key_Right && event->modifiers() == Qt::AltModifier) {
         if (auto *view = currentWebView()) {
+            finishAddressEdit();
             view->forward();
         }
         return;

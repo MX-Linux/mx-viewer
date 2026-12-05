@@ -249,7 +249,6 @@ private:
     void findInPage(QWebEnginePage::FindFlags flags);
     void openFindBar();
     void closeFindBar();
-    void focusAddressBar();
     void focusAddressBarIfBlank();
     void applyWebSettings();
     // Page-level settings from the preferences and the command line, for one page.
@@ -288,6 +287,7 @@ private:
     void saveBookmarks();
     void setConnections();
     void showFullScreenNotification(const QString &text);
+    void finishAddressEdit();
     void tabChanged();
     void updateWindowTitle(WebView *view);
     void setDocumentTitle(const QUrl &url, const QString &title);
