@@ -176,8 +176,8 @@ QString MainWindow::historyResultsHtml(const QString &filter, int page)
     if (groups.isEmpty()) {
         groups.append(QStringLiteral("<div class=\"empty\">%1</div>").arg(tr("No history entries.").toHtmlEscaped()));
     }
-    return QStringLiteral("<style>%1</style>%2<nav class=\"controls\">%3</nav>")
-        .arg(iconStyles.join("\n"), groups.join("\n"), links.join(" "));
+    return QStringLiteral("<style>%1</style>%2<nav class=\"controls\" data-page=\"%4\">%3</nav>")
+        .arg(iconStyles.join("\n"), groups.join("\n"), links.join(" "), QString::number(page));
 }
 
 QString MainWindow::buildHistoryPageHtml(const QString &filter, int page)
@@ -266,20 +266,56 @@ void MainWindow::openHistoryPage()
     renderHistoryPage(view);
 }
 
-void MainWindow::removeHistoryEntry(qint64 id)
+void MainWindow::refreshOpenHistoryPages()
 {
-    if (privateWindow) {
-        return;
+    for (auto *widget : QApplication::topLevelWidgets()) {
+        auto *window = qobject_cast<MainWindow *>(widget);
+        if (!window || window->privateWindow) {
+            continue;
+        }
+        window->refreshHistoryCompleter();
+        for (int i = 0; i < window->tabWidget->count(); ++i) {
+            window->refreshHistoryPage(qobject_cast<WebView *>(window->tabWidget->widget(i)));
+        }
     }
-    HistoryStore::remove(id);
 }
 
-void MainWindow::clearHistoryEntries()
+void MainWindow::refreshHistoryPage(WebView *view)
 {
-    if (privateWindow) {
+    if (!view || privateWindow || view->url().scheme() != "mx-history") {
         return;
     }
-    HistoryStore::clear();
+    // Read the live form, including an edit whose debounced search hasn't fired yet.
+    view->page()->runJavaScript(QStringLiteral(R"(
+        (() => {
+            const input = document.getElementById('search');
+            const nav = document.querySelector('#results nav');
+            if (location.protocol === 'mx-history:' && input && nav)
+                return [input.value.trim(), Number(nav.dataset.page)];
+        })()
+    )"), QWebEngineScript::ApplicationWorld,
+        [self = QPointer<MainWindow>(this), target = QPointer<WebView>(view)](const QVariant &result) {
+            const QVariantList state = result.toList();
+            if (state.size() == 2 && self && target && target->url().scheme() == "mx-history") {
+                self->updateHistoryResults(target, state.first().toString().left(256), state.last().toInt(), true);
+            }
+        });
+}
+
+void MainWindow::updateHistoryResults(WebView *view, const QString &filter, int page, bool keepPage)
+{
+    const QString data = QString::fromUtf8(QJsonDocument(QJsonArray {filter, historyResultsHtml(filter, page), keepPage ? page : -1})
+                                               .toJson(QJsonDocument::Compact));
+    view->page()->runJavaScript(QStringLiteral(R"(
+        if (location.protocol === 'mx-history:') {
+            const [filter, html, expectedPage] = %1;
+            const input = document.getElementById('search');
+            const nav = document.querySelector('#results nav');
+            if (input && input.value.trim() === filter && nav
+                && (expectedPage < 0 || Number(nav.dataset.page) === expectedPage))
+                document.getElementById('results').innerHTML = html;
+        }
+    )").arg(data), QWebEngineScript::ApplicationWorld);
 }
 
 bool MainWindow::handleHistoryRequest(WebView *view, const QUrl &url)
@@ -295,16 +331,7 @@ bool MainWindow::handleHistoryRequest(WebView *view, const QUrl &url)
         // query or to a History document the user has since left.
         if (view->url().scheme() == "mx-history") {
             const QString filter = formValue(query, "q").left(256);
-            const QString data = QString::fromUtf8(QJsonDocument(QJsonArray {filter, historyResultsHtml(filter, 0)})
-                                                       .toJson(QJsonDocument::Compact));
-            view->page()->runJavaScript(QStringLiteral(R"(
-                if (location.protocol === 'mx-history:') {
-                    const [filter, html] = %1;
-                    const input = document.getElementById('search');
-                    if (input && input.value.trim() === filter)
-                        document.getElementById('results').innerHTML = html;
-                }
-            )").arg(data), QWebEngineScript::ApplicationWorld);
+            updateHistoryResults(view, filter, 0, false);
         }
         return true;
     }
@@ -335,10 +362,9 @@ bool MainWindow::handleHistoryRequest(WebView *view, const QUrl &url)
                 != QMessageBox::Yes) {
                 return;
             }
-            clearHistoryEntries();
-            refreshHistoryCompleter();
-            if (auto *view = currentWebView(); view && view->url().scheme() == "mx-history") {
-                renderHistoryPage(view);
+            if (!privateWindow) {
+                HistoryStore::clear();
+                refreshOpenHistoryPages();
             }
         });
         return true;
@@ -346,9 +372,10 @@ bool MainWindow::handleHistoryRequest(WebView *view, const QUrl &url)
     if (action != "delete") {
         return false;
     }
-    removeHistoryEntry(query.queryItemValue("id").toLongLong());
-    refreshHistoryCompleter();
-    renderResults();
+    if (!privateWindow) {
+        HistoryStore::remove(query.queryItemValue("id").toLongLong());
+        refreshOpenHistoryPages();
+    }
     return true;
 }
 

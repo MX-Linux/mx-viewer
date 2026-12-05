@@ -234,7 +234,9 @@ private:
     void buildMenu();
     void adaptIcons();
     void centerWindow();
-    void clearHistoryEntries();
+    static void refreshOpenHistoryPages();
+    void refreshHistoryPage(WebView *view);
+    void updateHistoryResults(WebView *view, const QString &filter, int page, bool keepPage);
     void connectAddress(const QAction *action);
     void displaySite(QString url = {}, const QString &title = {});
     void displaySearchResults(const QString &query);
@@ -276,7 +278,6 @@ private:
     bool isLocalHostInput(const QString &input) const;
     void openSettingsPage();
     void openSavedTab(const QUrl &url, bool makeCurrent);
-    void removeHistoryEntry(qint64 id);
     void refreshHistoryCompleter();
     void renderHistoryPage(WebView *view, const QString &filter = {}, int page = 0);
     void renderSettingsPage(WebView *view);

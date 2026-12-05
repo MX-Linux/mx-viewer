@@ -319,6 +319,7 @@ void MainWindow::tabChanged()
         addressBar->setFocus();
     }
     updateWindowTitle(currentWebView());
+    refreshHistoryPage(currentWebView());
     setConnections();
     if (devToolsWindow && devToolsView) {
         currentWebView()->page()->setDevToolsPage(devToolsView->page());
@@ -637,6 +638,9 @@ void MainWindow::done(bool ok)
         progressBar->setValue(0);
         progressBar->hide();
         return;
+    }
+    if (ok) {
+        refreshHistoryPage(view);
     }
     // Navigation to another site may have reset the zoom.
     applyZoom();

@@ -168,7 +168,7 @@ void MainWindow::openClearDataDialog()
             closedTabs.removeIf(inRange);
         } else {
             if (age == 0) {
-                clearHistoryEntries();
+                HistoryStore::clear();
                 webProfile->clearAllVisitedLinks();
             } else {
                 // Entries without a timestamp predate this feature, so they are older than any range offered.
@@ -181,9 +181,7 @@ void MainWindow::openClearDataDialog()
                     window->closedTabs.removeIf(inRange);
                 }
             }
-        }
-        if (auto *view = currentWebView(); view && view->url().scheme() == "mx-history") {
-            renderHistoryPage(view);
+            refreshOpenHistoryPages();
         }
     }
     if (cookiesBox->isChecked()) {

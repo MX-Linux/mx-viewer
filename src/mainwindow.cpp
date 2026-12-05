@@ -581,6 +581,10 @@ void MainWindow::changeEvent(QEvent *event)
     if (event->type() == QEvent::ActivationChange && isActiveWindow() && !privateWindow && !helpWindow) {
         lastActiveWindow = this;
     }
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && tabWidget) {
+        // Another process can delete entries from the shared history database.
+        refreshHistoryPage(currentWebView());
+    }
     if (event->type() == QEvent::PaletteChange && menuButton) {
         adaptIcons();
     }
