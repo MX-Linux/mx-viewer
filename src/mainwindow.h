@@ -260,7 +260,6 @@ private:
     [[nodiscard]] bool otherRegularWindowOpen(bool sessionOnly = false) const;
     static void routeDownload(QWebEngineProfile *profile, QWebEngineDownloadRequest *download);
     void setupSpellCheck();
-    void setZoomPercent(int percent, bool persist);
     void setSiteZoom(int percent);
     void applyZoom();
     [[nodiscard]] int currentZoomPercent() const;

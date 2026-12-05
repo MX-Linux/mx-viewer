@@ -276,16 +276,6 @@ void MainWindow::setupSpellCheck()
     }
 }
 
-// Sets the default zoom, used for sites without their own zoom level.
-void MainWindow::setZoomPercent(int percent, bool persist)
-{
-    zoomPercent = qBound(minZoom, percent, maxZoom);
-    if (persist) {
-        settings.setValue("ZoomPercent", zoomPercent);
-    }
-    applyZoom();
-}
-
 // Zoom levels are remembered per host (per scheme for host-less pages such as file://).
 QString MainWindow::zoomKey(const QUrl &url)
 {

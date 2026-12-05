@@ -25,6 +25,7 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QPointer>
 #include <QThreadPool>
@@ -52,6 +53,16 @@ QString MainWindow::buildSettingsPageHtml()
     const bool allowPopups = settings.value("AllowPopups", true).toBool();
     const bool saveTabs = settings.value("SaveTabs", false).toBool();
     const bool clearCookiesAtExit = settings.value("ClearCookiesAtExit", false).toBool();
+
+    // Carry the displayed values with this document, including on Back and in script-free submissions.
+    const QJsonObject baseline {
+        {"Home", homeAddress}, {"SearchEngine", searchEngine}, {"SearchEngineCustom", searchEngineCustom},
+        {"ZoomPercent", zoomPercent}, {"OpenNewTabWithHome", openNewTabWithHome}, {"ShowProgressBar", showProgress},
+        {"SpatialNavigation", spatialNav}, {"EnableJavaScript", enableJs}, {"LoadImages", loadImages},
+        {"EnableCookies", enableCookies}, {"EnableThirdPartyCookies", enableCookies && enableThirdPartyCookies},
+        {"ClearCookiesAtExit", clearCookiesAtExit}, {"AllowPopups", allowPopups}, {"SaveTabs", saveTabs},
+        {"TabsInTitleBar", tabsInTitleBar}
+    };
 
     auto check = [](bool value) { return value ? QStringLiteral("checked") : QString(); };
     auto disabled = [](bool value) { return value ? QString() : QStringLiteral("disabled"); };
@@ -83,6 +94,7 @@ QString MainWindow::buildSettingsPageHtml()
 </head>
 <body>
   <h1>%1</h1>
+  <input type="hidden" form="settings" id="baseline" name="baseline" value="%46">
   <form id="settings" action="mx-settings://save" method="get">
     <div class="row">
       <label for="home">%2</label>
@@ -184,6 +196,7 @@ QString MainWindow::buildSettingsPageHtml()
         customSearch.value = customUrl;
       }
       const params = new URLSearchParams();
+      params.set('baseline', document.getElementById('baseline').value);
       params.set('home', document.getElementById('home').value);
       params.set('search', document.getElementById('search').value);
       params.set('customSearch', customUrl);
@@ -284,7 +297,8 @@ QString MainWindow::buildSettingsPageHtml()
                                  tr("Cache size: %1").arg(cacheSizeText).toHtmlEscaped(),
                                  tr("Clear cache").toHtmlEscaped(),
                                  check(tabsInTitleBar),
-                                 tr("Show tabs in the title bar").toHtmlEscaped());
+                                 tr("Show tabs in the title bar").toHtmlEscaped(),
+                                 QString::fromUtf8(QJsonDocument(baseline).toJson(QJsonDocument::Compact)).toHtmlEscaped());
 
     return html;
 }
@@ -407,59 +421,49 @@ bool MainWindow::handleSettingsRequest(const QUrl &url)
     const QString newSearch = query.queryItemValue("search").trimmed();
     const QString newCustomSearch = formValue(query, "customSearch");
     const int newZoom = query.queryItemValue("zoom").toInt();
-    const bool newOpenNewTab = query.queryItemValue("openNewTab") == "1";
-    const bool newShowProgress = query.queryItemValue("showProgress") == "1";
-    const bool newSpatialNav = query.queryItemValue("spatialNav") == "1";
-    const bool newEnableJs = query.queryItemValue("enableJs") == "1";
-    const bool newLoadImages = query.queryItemValue("loadImages") == "1";
-    const bool newEnableCookies = query.queryItemValue("enableCookies") == "1";
-    bool newThirdParty = query.queryItemValue("thirdPartyCookies") == "1";
-    const bool newAllowPopups = query.queryItemValue("allowPopups") == "1";
-    const bool newSaveTabs = query.queryItemValue("saveTabs") == "1";
-    const bool newTabsInTitleBar = query.queryItemValue("tabsInTitleBar") == "1";
-    const bool newClearCookiesAtExit = query.queryItemValue("clearCookiesAtExit") == "1";
-    if (!newEnableCookies) {
-        newThirdParty = false;
-    }
-
-    homeAddress = newHome.isEmpty() ? homeAddress : newHome;
-    if (!newSearch.isEmpty()) {
-        searchEngine = newSearch;
-    }
-    searchEngineCustom = newCustomSearch;
-    settings.setValue("SearchEngineCustom", searchEngineCustom);
-    openNewTabWithHome = newOpenNewTab;
-    showProgress = newShowProgress;
-    settings.setValue("Home", homeAddress);
-    settings.setValue("SearchEngine", searchEngine);
-    settings.setValue("OpenNewTabWithHome", openNewTabWithHome);
-    settings.setValue("ShowProgressBar", showProgress);
-    settings.setValue("SpatialNavigation", newSpatialNav);
-    settings.setValue("EnableJavaScript", newEnableJs);
-    settings.setValue("LoadImages", newLoadImages);
-    settings.setValue("EnableCookies", newEnableCookies);
-    settings.setValue("EnableThirdPartyCookies", newThirdParty);
-    settings.setValue("AllowPopups", newAllowPopups);
-    settings.setValue("SaveTabs", newSaveTabs);
-    settings.setValue("TabsInTitleBar", newTabsInTitleBar);
-    if (newTabsInTitleBar != tabsInTitleBar) {
-        const auto widgets = QApplication::topLevelWidgets();
-        for (auto *widget : widgets) {
-            if (auto *window = qobject_cast<MainWindow *>(widget)) {
-                window->tabsInTitleBar = newTabsInTitleBar;
-                window->updateTitleBar();
-            }
+    const QJsonObject baseline = QJsonDocument::fromJson(formValue(query, "baseline").toUtf8()).object();
+    const auto saveChange = [&](const QString &key, const QJsonValue &value) {
+        if (baseline.value(key) != value) {
+            settings.setValue(key, value.toVariant());
         }
-    }
-    clearCookiesAtExit = newClearCookiesAtExit;
-    settings.setValue("ClearCookiesAtExit", newClearCookiesAtExit);
-    if (newZoom > 0) {
-        setZoomPercent(newZoom, true);
-    }
+    };
+    const auto checked = [&](const QString &field) { return query.queryItemValue(field) == "1"; };
 
+    settings.sync();
+    if (!newHome.isEmpty()) {
+        saveChange("Home", newHome);
+    }
+    if (!newSearch.isEmpty()) {
+        saveChange("SearchEngine", newSearch);
+    }
+    saveChange("SearchEngineCustom", newCustomSearch);
+    if (newZoom > 0) {
+        saveChange("ZoomPercent", qBound(minZoom, newZoom, maxZoom));
+    }
+    saveChange("OpenNewTabWithHome", checked("openNewTab"));
+    saveChange("ShowProgressBar", checked("showProgress"));
+    saveChange("SpatialNavigation", checked("spatialNav"));
+    saveChange("EnableJavaScript", checked("enableJs"));
+    saveChange("LoadImages", checked("loadImages"));
+    saveChange("EnableCookies", checked("enableCookies"));
+    if (settings.value("EnableCookies", true).toBool()) {
+        saveChange("EnableThirdPartyCookies", checked("enableCookies") && checked("thirdPartyCookies"));
+    } else {
+        settings.setValue("EnableThirdPartyCookies", false);
+    }
+    saveChange("AllowPopups", checked("allowPopups"));
+    saveChange("SaveTabs", checked("saveTabs"));
+    saveChange("TabsInTitleBar", checked("tabsInTitleBar"));
+    saveChange("ClearCookiesAtExit", checked("clearCookiesAtExit"));
+
+    const bool useTitleBar = settings.value("TabsInTitleBar", true).toBool();
     // Every window, private ones included, keeps its own copy of the shared preferences.
     for (auto *widget : QApplication::topLevelWidgets()) {
         if (auto *window = qobject_cast<MainWindow *>(widget)) {
+            if (window->tabsInTitleBar != useTitleBar) {
+                window->tabsInTitleBar = useTitleBar;
+                window->updateTitleBar();
+            }
             window->readPreferences();
             window->updateProgressConnection();
             window->applyZoom();
