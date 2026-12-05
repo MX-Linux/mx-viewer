@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+unset CDPATH LINGUAS
+export LC_ALL=C
+
+cd "$(dirname "$0")"
+# Keep the intermediate output on the same filesystem as the packaged launcher.
+work=$(mktemp -d ../.mx-viewer-desktop.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# msgfmt expects LINGUAS entries and PO filenames to use bare locale names.
+for po in "$PWD"/po/mx-viewer-desktop_*.po; do
+    if [ ! -f "$po" ]; then
+        echo 'No mx-viewer desktop PO catalogs found' >&2
+        exit 1
+    fi
+    locale=${po##*/mx-viewer-desktop_}
+    locale=${locale%.po}
+    ln -s "$po" "$work/$locale.po"
+    printf '%s\n' "$locale"
+done > "$work/LINGUAS"
+
+msgfmt --desktop --template=desktop-in/mx-viewer.desktop.in -d "$work" -o "$work/mx-viewer.desktop"
+mv -- "$work/mx-viewer.desktop" ../mx-viewer.desktop

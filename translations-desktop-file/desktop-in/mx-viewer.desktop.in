@@ -6,6 +6,6 @@ Comment=Basic document viewer and browser
 Exec=mx-viewer %u
 Icon=mx-viewer
 NoDisplay=false
-Categories=Qt;Network;WebBrowser;
+Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 Type=Application

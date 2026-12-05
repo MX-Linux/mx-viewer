@@ -17,10 +17,9 @@ initial setup
     on transifex, so probably only useful when uploading initial existing translations
 
 
-./get_translations will be used to update po files from transifex.
-after ./get_translations, run "make desktop" to generate new desktop files and then 
-copy those from the build folder to the usual place in the git repo.
-make clean will remove build folder and files.
+From this directory, run `./get_translations` to update the PO files from Transifex.
+Then run `./merge_desktop` to regenerate the repository's `mx-viewer.desktop` for packaging.
+The merge uses GNU gettext's `msgfmt` and includes all `po/mx-viewer-desktop_*.po` catalogs.
 
 get_original_strings and push_original_strings is a one-time deal.  after strings are uploaded to transifex it should
 not be used anymore.  same for updating po files.  those will come from transifex.
