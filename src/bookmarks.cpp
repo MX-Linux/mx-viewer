@@ -261,12 +261,12 @@ void MainWindow::addDroppedBookmark(const QUrl &url, const QString &title, int i
             return;
         }
     }
-    // Title and icon from a tab showing the page, in any window.
+    // A saved bookmark may use metadata from regular tabs only.
     QString bookmarkTitle;
     QIcon icon;
     for (auto *widget : QApplication::topLevelWidgets()) {
         auto *window = qobject_cast<MainWindow *>(widget);
-        if (!window) {
+        if (!window || window->privateWindow) {
             continue;
         }
         for (int i = 0; i < window->tabWidget->count() && bookmarkTitle.isEmpty(); ++i) {
