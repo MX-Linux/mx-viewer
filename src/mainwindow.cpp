@@ -819,7 +819,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
         for (int i = 0; i < tabWidget->count(); ++i) {
             if (const auto *webView = qobject_cast<WebView *>(tabWidget->widget(i))) {
-                sessionTabs.append({webView->url().toString(), tabWidget->isPinned(i)});
+                sessionTabs.append({webView->url().toString(QUrl::RemoveUserInfo), tabWidget->isPinned(i)});
             }
         }
         // Removed first, so entries past the end of a shorter list are not left behind.

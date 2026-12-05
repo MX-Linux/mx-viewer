@@ -59,6 +59,17 @@ void claimSavedSession()
     candidate->setStaleLockTime(0);
     if (candidate->tryLock()) {
         sessionLock = std::move(candidate);
+        // Older versions saved credentials with the address, even for sessions no longer restored.
+        QSettings settings;
+        const int count = settings.beginReadArray("SavedTabs");
+        for (int i = 0; i < count; ++i) {
+            settings.setArrayIndex(i);
+            const QUrl url(settings.value("url").toString());
+            if (!url.userInfo().isEmpty()) {
+                settings.setValue("url", url.toString(QUrl::RemoveUserInfo));
+            }
+        }
+        settings.endArray();
     }
 }
 
