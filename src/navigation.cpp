@@ -104,7 +104,6 @@ void MainWindow::displayUrl(const QUrl &url, const QString &title)
     }
     view->setUrl(url);
     view->show();
-    showProgress ? loading() : progressBar->hide();
     setWindowTitle(title);
 }
 
@@ -225,10 +224,11 @@ void MainWindow::searchIfUnresolved(const QString &input)
 
 void MainWindow::setConnections()
 {
+    updateSiteIcon();
+    updateProgressConnection();
     if (!currentWebView()) {
         return;
     }
-    updateProgressConnection();
     if (urlChangedConn) {
         disconnect(urlChangedConn);
     }
@@ -272,6 +272,7 @@ void MainWindow::tabChanged()
         // The last tab just closed; its page (and these actions) will be
         // deleted shortly, so drop the references before they dangle.
         backAction = forwardAction = stopAction = nullptr;
+        setConnections();
         return;
     }
     auto *back = pageAction(QWebEnginePage::Back);

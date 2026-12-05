@@ -160,9 +160,15 @@ void MainWindow::updateProgressConnection()
     if (loadingConn) {
         disconnect(loadingConn);
     }
-    if (showProgress && currentWebView()) {
-        loadingConn = connect(currentWebView(), &QWebEngineView::loadStarted, this, &MainWindow::loading);
+    auto *view = currentWebView();
+    if (showProgress && view) {
+        loadingConn = connect(view, &QWebEngineView::loadStarted, this, &MainWindow::loading);
+        if (view->page()->isLoading()) {
+            loading();
+            return;
+        }
     }
+    progressBar->hide();
 }
 
 void MainWindow::applyPageSettings(QWebEngineSettings *target) const
