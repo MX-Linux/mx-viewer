@@ -354,8 +354,16 @@ void WebPage::handleFeaturePermissionRequest(const QUrl &origin, QWebEnginePage:
 
 void WebPage::askPermission(const QUrl &origin, const QString &what, const std::function<void(bool)> &answer)
 {
-    const QString host = origin.host().isEmpty() ? origin.toDisplayString() : origin.host();
-    auto *box = new QMessageBox(QMessageBox::Question, tr("Permission request"), tr("%1 wants to %2.").arg(host, what),
+    QUrl requester = origin.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
+    if (!requester.host().isEmpty()) {
+        requester.setPath({});
+        if (requester.scheme() == "https") {
+            requester.setPort(requester.port(443));
+        } else if (requester.scheme() == "http") {
+            requester.setPort(requester.port(80));
+        }
+    }
+    auto *box = new QMessageBox(QMessageBox::Question, tr("Permission request"), tr("%1 wants to %2.").arg(requester.toDisplayString(), what),
                                 QMessageBox::NoButton, m_webView);
     box->setTextFormat(Qt::PlainText);
     box->addButton(tr("Allow"), QMessageBox::AcceptRole);
