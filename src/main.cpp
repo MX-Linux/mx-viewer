@@ -350,16 +350,18 @@ int main(int argc, char *argv[])
 
     QApplication::setWindowIcon(QIcon::fromTheme(QApplication::applicationName()));
 
-    // A plain launch (how links from other applications arrive) opens in the running browser.
-    // Help-viewer style calls with a title or options always get their own window, and so does a
-    // launch as root.
-    const bool plainLaunch
-        = !startedAsRoot && parser.optionNames().isEmpty() && parser.positionalArguments().size() <= 1;
-    if (plainLaunch) {
-        if (SingleInstance::forward(parser.positionalArguments().value(0))) {
+    const auto positional = parser.positionalArguments();
+    const bool fullScreen = parser.isSet("full-screen");
+    const bool canShare = !startedAsRoot && !parser.isSet("disable-js") && !parser.isSet("disable-images")
+                          && !parser.isSet("enable-spatial-navigation");
+    bool profileOwner = false;
+    if (canShare) {
+        const SingleInstance::Request request {positional.value(0), positional.value(1),
+                                               positional.size() > 1 || fullScreen, fullScreen};
+        if (SingleInstance::forward(request)) {
             return EXIT_SUCCESS;
         }
-        SingleInstance::listen(app.get(), &MainWindow::openFromOtherInstance);
+        profileOwner = SingleInstance::listen(app.get(), !request.newWindow, &MainWindow::openFromOtherInstance);
     }
 
     // Only for a window this process shows itself, not for a link passed on to the running browser.
@@ -389,7 +391,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    auto *window = new MainWindow(parser);
+    auto *window = new MainWindow(parser, profileOwner);
     window->show();
 
     // Ensure proper cleanup on application exit

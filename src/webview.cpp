@@ -125,7 +125,7 @@ void WebPage::askCredentials(const QString &message, const QString &keychainKey,
     layout->addRow(tr("User name:"), user);
     layout->addRow(tr("Password:"), password);
     // Nothing is saved from a private window.
-    const bool privateWindow = profile()->isOffTheRecord();
+    const bool privateWindow = profile() != MainWindow::sharedProfile();
 #ifdef HAVE_KEYCHAIN_IS_AVAILABLE
     const bool canRemember = !privateWindow && QKeychain::isAvailable();
 #else
@@ -626,7 +626,7 @@ void WebView::handleLoadFinished(bool ok)
         return;
     }
     readerMode = false;
-    if (!ok || page()->profile()->isOffTheRecord()) {
+    if (!ok || page()->profile() != MainWindow::sharedProfile()) {
         return;
     }
     const QUrl loadedUrl = url();

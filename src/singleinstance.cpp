@@ -25,6 +25,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
@@ -51,6 +53,9 @@ std::unique_ptr<QLockFile> sessionLock;
 
 void claimSavedSession()
 {
+    if (sessionLock) {
+        return;
+    }
     const QFileInfo settingsFile(QSettings().fileName());
     if (!QDir().mkpath(settingsFile.absolutePath())) {
         return;
@@ -113,7 +118,7 @@ QString socketPath()
     return {};
 }
 
-void readRequest(QLocalSocket *socket, const std::function<void(const QString &)> &handler)
+void readRequest(QLocalSocket *socket, bool newWindow, const std::function<void(const SingleInstance::Request &)> &handler)
 {
     if (!socket->canReadLine()) {
         if (socket->bytesAvailable() > maxRequestSize) {
@@ -122,34 +127,61 @@ void readRequest(QLocalSocket *socket, const std::function<void(const QString &)
         return;
     }
     // One request per connection.
-    const QString argument = QString::fromUtf8(socket->readLine(maxRequestSize)).trimmed();
+    const QByteArray line = socket->readLine(maxRequestSize);
+    SingleInstance::Request request;
+    if (newWindow) {
+        const QJsonArray fields = QJsonDocument::fromJson(line).array();
+        if (fields.size() != 3 || !fields[0].isString() || !fields[1].isString() || !fields[2].isBool()) {
+            socket->abort();
+            return;
+        }
+        request = {fields[0].toString(), fields[1].toString(), true, fields[2].toBool()};
+    } else {
+        request.argument = QString::fromUtf8(line).trimmed();
+        claimSavedSession();
+    }
     // Tell the sender the request was taken, so it can exit; disconnecting flushes this first.
     socket->write(ack);
     socket->disconnectFromServer();
-    handler(argument);
+    handler(request);
 }
 } // namespace
 
-bool SingleInstance::forward(const QString &argument)
+bool SingleInstance::canForwardUrl(const QUrl &url)
+{
+    static const QStringList schemes {"http", "https", "file", "ftp"};
+    return url.isEmpty() || schemes.contains(url.scheme());
+}
+
+bool SingleInstance::forward(Request request)
 {
     const QString path = socketPath();
     if (path.isEmpty()) {
         return false;
     }
+    // The running instance has a different working directory, so send local paths (files or
+    // directories, as displaySite() accepts) as absolute URLs.
+    const QFileInfo file(request.argument);
+    if (!request.argument.isEmpty() && file.exists()) {
+        request.argument = QUrl::fromLocalFile(file.absoluteFilePath()).toString(QUrl::FullyEncoded);
+    }
+    // A standalone viewer can open internal or other schemes that IPC deliberately excludes.
+    if (request.newWindow && !canForwardUrl(QUrl::fromUserInput(request.argument))) {
+        return false;
+    }
     QLocalSocket socket;
-    socket.connectToServer(path);
+    socket.connectToServer(request.newWindow ? path + ".window" : path);
     if (!socket.waitForConnected(connectTimeoutMs)) {
         return false;
     }
-    // The running instance has a different working directory, so send local paths (files or
-    // directories, as displaySite() accepts) as absolute URLs.
-    QString request = argument;
-    const QFileInfo file(argument);
-    if (!argument.isEmpty() && file.exists()) {
-        request = QUrl::fromLocalFile(file.absoluteFilePath()).toString(QUrl::FullyEncoded);
+    QByteArray payload;
+    if (request.newWindow) {
+        const QJsonArray fields {request.argument, request.title, request.fullScreen};
+        payload = QJsonDocument(fields).toJson(QJsonDocument::Compact);
+    } else {
+        payload = request.argument.remove(QLatin1Char('\n')).toUtf8();
     }
-    request.remove(QLatin1Char('\n'));
-    socket.write(request.toUtf8() + '\n');
+    socket.write(payload + '\n');
     if (!socket.waitForBytesWritten(connectTimeoutMs)) {
         return false;
     }
@@ -168,47 +200,60 @@ bool SingleInstance::ownsSavedSession()
     return sessionLock != nullptr;
 }
 
-void SingleInstance::listen(QObject *parent, const std::function<void(const QString &)> &handler)
+bool SingleInstance::listen(QObject *parent, bool plainLaunch, const std::function<void(const SingleInstance::Request &)> &handler)
 {
     const QString path = socketPath();
     if (path.isEmpty()) {
         // Forwarding is unavailable, but a plain launch can still own the saved session.
-        claimSavedSession();
-        return;
+        if (plainLaunch) {
+            claimSavedSession();
+        }
+        return true;
     }
     // With UserAccessOption, listen() renames its socket over an existing one, so it would silently take
     // the path from a live instance that was just slow to answer. The lock decides who serves; it is
     // held until exit; a lock left by a dead process is detected by its PID and taken over.
     static std::unique_ptr<QLockFile> lock;
     if (lock) {
-        return;
+        return false;
     }
     auto candidate = std::make_unique<QLockFile>(path + QStringLiteral(".lock"));
     candidate->setStaleLockTime(0);
     if (!candidate->tryLock(0)) {
-        return;
+        return false;
     }
     lock = std::move(candidate);
-    // Holding the lock means any leftover socket file is from an instance that is gone.
-    QLocalServer::removeServer(path);
-    auto *server = new QLocalServer(parent);
-    server->setSocketOptions(QLocalServer::UserAccessOption);
-    if (!server->listen(path)) {
-        delete server;
-        lock.reset(); // Nobody is serving, so don't keep later launches out.
-        return;
-    }
-    claimSavedSession();
-    QObject::connect(server, &QLocalServer::newConnection, server, [server, handler] {
-        while (QLocalSocket *socket = server->nextPendingConnection()) {
-            QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
-            // A client that connects and never finishes its request would otherwise stay open forever.
-            QTimer::singleShot(requestTimeoutMs, socket, [socket] {
-                socket->abort();
-                socket->deleteLater();
-            });
-            QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, handler] { readRequest(socket, handler); });
-            readRequest(socket, handler);
+    // Keep the original URL-only endpoint for compatible launches across upgrades.
+    const auto startServer = [parent, &handler](const QString &endpoint, bool newWindow) -> QLocalServer * {
+        QLocalServer::removeServer(endpoint);
+        auto *server = new QLocalServer(parent);
+        server->setSocketOptions(QLocalServer::UserAccessOption);
+        if (!server->listen(endpoint)) {
+            delete server;
+            return nullptr;
         }
-    });
+        QObject::connect(server, &QLocalServer::newConnection, server, [server, newWindow, handler] {
+            while (QLocalSocket *socket = server->nextPendingConnection()) {
+                QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+                // A client that connects and never finishes its request would otherwise stay open forever.
+                QTimer::singleShot(requestTimeoutMs, socket, [socket] {
+                    socket->abort();
+                    socket->deleteLater();
+                });
+                QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, newWindow, handler] { readRequest(socket, newWindow, handler); });
+                readRequest(socket, newWindow, handler);
+            }
+        });
+        return server;
+    };
+    auto *plainServer = startServer(path, false);
+    if (!plainServer || !startServer(path + ".window", true)) {
+        delete plainServer;
+        lock.reset();
+        return false;
+    }
+    if (plainLaunch) {
+        claimSavedSession();
+    }
+    return true;
 }

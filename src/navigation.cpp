@@ -308,6 +308,16 @@ void MainWindow::tabChanged()
     }
 }
 
+void MainWindow::setDocumentTitle(const QUrl &url, const QString &title)
+{
+    if (!title.isEmpty()) {
+        titledView = currentWebView();
+        titledUrl = url;
+        commandLineTitle = title;
+        setWindowTitle(title);
+    }
+}
+
 void MainWindow::updateWindowTitle(WebView *view)
 {
     // requestedUrl also identifies the document when the initial request was redirected.
@@ -321,11 +331,12 @@ void MainWindow::updateWindowTitle(WebView *view)
 void MainWindow::openInNewWindow(const QUrl &url, bool privateMode)
 {
     auto *window = new MainWindow(url, privateMode, false);
+    window->helpWindow = helpWindow;
     window->move(pos() + QPoint(40, 40));
     window->show();
 }
 
-void MainWindow::openFromOtherInstance(const QString &argument)
+void MainWindow::openFromOtherInstance(const SingleInstance::Request &request)
 {
     // Links from other applications never go to a private window.
     MainWindow *target = lastActiveWindow;
@@ -334,20 +345,29 @@ void MainWindow::openFromOtherInstance(const QString &argument)
         const auto widgets = QApplication::topLevelWidgets();
         for (auto *widget : widgets) {
             auto *window = qobject_cast<MainWindow *>(widget);
-            if (window && !window->privateWindow && window->isVisible()) {
+            if (window && !window->privateWindow && !window->helpWindow && window->isVisible()) {
                 target = window;
                 break;
             }
         }
     }
-    QUrl url = argument.isEmpty() ? QUrl() : QUrl::fromUserInput(argument);
+    QUrl url = request.argument.isEmpty() ? QUrl() : QUrl::fromUserInput(request.argument);
     // Any local process can send this, so only ordinary locations are opened, never internal pages
     // such as mx-history://clear; anything else just opens a new tab.
-    static const QStringList allowedSchemes {"http", "https", "file", "ftp"};
-    if (!url.isEmpty() && !allowedSchemes.contains(url.scheme())) {
+    if (!SingleInstance::canForwardUrl(url)) {
         url.clear();
     }
-    if (!target) {
+    if (request.newWindow) {
+        target = new MainWindow(url, false, false);
+        target->helpWindow = true;
+        target->setDocumentTitle(url.isEmpty() ? QUrl::fromUserInput(target->homeAddress) : url, request.title);
+        if (request.fullScreen) {
+            target->showFullScreen();
+            target->setToolbarsVisible(false);
+        } else {
+            target->show();
+        }
+    } else if (!target) {
         target = new MainWindow(url, false);
         // Like a first launch: restored tabs replace the start page, so the link needs its own tab.
         if (target->restoredTabs && !url.isEmpty()) {

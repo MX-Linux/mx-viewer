@@ -46,18 +46,20 @@ using namespace MainWindowHelpers;
 
 QPointer<MainWindow> MainWindow::lastActiveWindow;
 
-MainWindow::MainWindow(const QCommandLineParser &argParser, QWidget *parent)
+MainWindow::MainWindow(const QCommandLineParser &argParser, bool profileOwner, QWidget *parent)
     : QMainWindow(parent),
       downloadWidget {new DownloadWidget(this)},
       findBar {new FindBar(this)},
       progressBar {new QProgressBar(this)},
       toolBar {new QToolBar(this)},
-      webProfile {sharedProfile()},
+      webProfile {sharedProfile(profileOwner)},
       tabWidget {new TabWidget(webProfile, this)},
       args {&argParser}
 {
     commandLineOverrides = {argParser.isSet("enable-spatial-navigation"), argParser.isSet("disable-js"),
                             argParser.isSet("disable-images")};
+    helpWindow = argParser.positionalArguments().size() > 1 || !argParser.optionNames().isEmpty();
+    restoreTabsOnOpen = !helpWindow;
     init();
     if (argParser.isSet("full-screen")) {
         showFullScreen();
@@ -65,17 +67,12 @@ MainWindow::MainWindow(const QCommandLineParser &argParser, QWidget *parent)
     }
     const auto positional = argParser.positionalArguments();
     const QString url = positional.value(0);
-    commandLineTitle = positional.value(1);
     if (!restoredTabs) {
         displaySite(url, positional.value(1, url));
     } else if (!url.isEmpty()) {
         addNewTab(QUrl::fromUserInput(url, QDir::currentPath()), true);
     }
-    if (!commandLineTitle.isEmpty()) {
-        titledView = currentWebView();
-        titledUrl = QUrl::fromUserInput(url.isEmpty() ? homeAddress : url, QDir::currentPath());
-        setWindowTitle(commandLineTitle);
-    }
+    setDocumentTitle(QUrl::fromUserInput(url.isEmpty() ? homeAddress : url, QDir::currentPath()), positional.value(1));
 }
 
 MainWindow::MainWindow(const QUrl &url, bool privateMode, bool restoreTabs, QWidget *parent)
@@ -575,7 +572,7 @@ void MainWindow::changeEvent(QEvent *event)
     if (event->type() == QEvent::ActivationChange && !isActiveWindow() && escapeHoldTimer) {
         escapeHoldTimer->stop();
     }
-    if (event->type() == QEvent::ActivationChange && isActiveWindow() && !privateWindow) {
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && !privateWindow && !helpWindow) {
         lastActiveWindow = this;
     }
     if (event->type() == QEvent::PaletteChange && menuButton) {
@@ -812,8 +809,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
     // Saved when the last regular window closes, or from every window when the program quits; a window
     // closed while others stay open takes its tabs with it.
-    if (SingleInstance::ownsSavedSession() && settings.value("SaveTabs", false).toBool()
-        && (quitting || !otherRegularWindowOpen())) {
+    if (!helpWindow && SingleInstance::ownsSavedSession() && settings.value("SaveTabs", false).toBool()
+        && (quitting || !otherRegularWindowOpen(true))) {
         if (!quitting) {
             sessionTabs.clear();
         }

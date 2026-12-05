@@ -26,16 +26,24 @@
 #include <functional>
 
 class QObject;
+class QUrl;
 
 // Lets a plain "mx-viewer [URL]" launch (e.g. a link opened from another application) hand the URL
 // to an already running browser instead of starting a second one.
 namespace SingleInstance
 {
-// Returns true if a running instance accepted the request; the caller should then exit.
-bool forward(const QString &argument);
-// True for the plain browser holding the lock for the shared SavedTabs snapshot.
+struct Request {
+    QString argument;
+    QString title;
+    bool newWindow {};
+    bool fullScreen {};
+};
+
+// Forward a tab or a separate titled/full-screen window to the browser on this display.
+bool forward(Request request);
+// The only process allowed to restore or replace the saved regular tabs.
 bool ownsSavedSession();
-// Starts accepting requests from later launches; handler receives the forwarded argument
-// (an empty string asks for a new tab).
-void listen(QObject *parent, const std::function<void(const QString &)> &handler);
+bool canForwardUrl(const QUrl &url);
+// Returns true when this process can serve as the browser for the display.
+bool listen(QObject *parent, bool plainLaunch, const std::function<void(const Request &)> &handler);
 } // namespace SingleInstance

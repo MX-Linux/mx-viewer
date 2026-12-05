@@ -25,6 +25,7 @@
 #include "bookmarkbar.h"
 #include "downloadwidget.h"
 #include "tabwidget.h"
+#include "singleinstance.h"
 #include "webview.h"
 
 #include <memory>
@@ -49,17 +50,17 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    explicit MainWindow(const QCommandLineParser &argParser, QWidget *parent = nullptr);
+    explicit MainWindow(const QCommandLineParser &argParser, bool profileOwner, QWidget *parent = nullptr);
     // A private window uses an off-the-record profile and writes nothing to disk.
     // restoreTabs is false for a window opened next to others, which must not take over the saved tabs.
     explicit MainWindow(const QUrl &url, bool privateMode, bool restoreTabs = true, QWidget *parent = nullptr);
     ~MainWindow() override;
     // Opens a URL passed on by a later "mx-viewer [URL]" launch; empty opens a new tab.
-    static void openFromOtherInstance(const QString &argument);
+    static void openFromOtherInstance(const SingleInstance::Request &request);
     // Set once the application is quitting, when closing a window can no longer be refused.
     static void setQuitting();
     // Regular windows share one profile on the "mx-viewer" storage; private windows each have their own.
-    static QWebEngineProfile *sharedProfile();
+    static QWebEngineProfile *sharedProfile(bool profileOwner = false);
     // Deletes any remaining window, then the shared profile, which must outlive every page using it.
     static void releaseSharedProfile();
 
@@ -145,6 +146,7 @@ private:
     static inline bool savedTabsRestored {};
     bool restoreTabsOnOpen {true};
     bool privateWindow {};
+    bool helpWindow {};
     QPointer<WebView> titledView;
     QUrl titledUrl;
     QString commandLineTitle;
@@ -255,7 +257,7 @@ private:
     // Re-reads the preferences every window keeps a copy of, after any window saved the settings page.
     void readPreferences();
     void updateProgressConnection();
-    [[nodiscard]] bool otherRegularWindowOpen() const;
+    [[nodiscard]] bool otherRegularWindowOpen(bool sessionOnly = false) const;
     static void routeDownload(QWebEngineProfile *profile, QWebEngineDownloadRequest *download);
     void setupSpellCheck();
     void setZoomPercent(int percent, bool persist);
@@ -289,6 +291,7 @@ private:
     void showFullScreenNotification(const QString &text);
     void tabChanged();
     void updateWindowTitle(WebView *view);
+    void setDocumentTitle(const QUrl &url, const QString &title);
     void toggleFullScreen();
     void exitPageFullScreen();
     void restoreFromPageFullScreen();

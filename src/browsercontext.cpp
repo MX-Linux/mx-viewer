@@ -26,6 +26,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLocale>
+#include <QStandardPaths>
 #include <QPointer>
 #include <QWebEngineCookieStore>
 #include <QWebEngineProfile>
@@ -37,11 +38,21 @@
 
 using namespace MainWindowHelpers;
 
-QWebEngineProfile *MainWindow::sharedProfile()
+QWebEngineProfile *MainWindow::sharedProfile(bool profileOwner)
 {
     if (!s_sharedProfile) {
         // One browser context per storage path: QtWebEngine does not support two profiles on the same data.
-        s_sharedProfile = new QWebEngineProfile("mx-viewer");
+        // Separate displays may each have a server, but share the same application data directory.
+        static std::unique_ptr<QLockFile> storageLock;
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (profileOwner && !dir.isEmpty() && QDir().mkpath(dir)) {
+            auto candidate = std::make_unique<QLockFile>(dir + "/webengine-profile.lock");
+            candidate->setStaleLockTime(0);
+            if (candidate->tryLock()) {
+                storageLock = std::move(candidate);
+            }
+        }
+        s_sharedProfile = storageLock ? new QWebEngineProfile("mx-viewer") : new QWebEngineProfile;
         QObject::connect(s_sharedProfile, &QWebEngineProfile::downloadRequested, s_sharedProfile,
                          [](QWebEngineDownloadRequest *download) { routeDownload(s_sharedProfile, download); });
     }
@@ -93,12 +104,13 @@ void MainWindow::routeDownload(QWebEngineProfile *profile, QWebEngineDownloadReq
     }
 }
 
-bool MainWindow::otherRegularWindowOpen() const
+bool MainWindow::otherRegularWindowOpen(bool sessionOnly) const
 {
     const auto widgets = QApplication::topLevelWidgets();
-    return std::any_of(widgets.cbegin(), widgets.cend(), [this](QWidget *widget) {
+    return std::any_of(widgets.cbegin(), widgets.cend(), [this, sessionOnly](QWidget *widget) {
         const auto *window = qobject_cast<MainWindow *>(widget);
-        return window && window != this && !window->privateWindow && window->isVisible();
+        return window && window != this && !window->privateWindow && (!sessionOnly || !window->helpWindow)
+               && window->isVisible();
     });
 }
 
