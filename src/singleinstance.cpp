@@ -45,7 +45,7 @@ constexpr int connectTimeoutMs {1000};
 // Longer, since the running instance answers from its GUI thread.
 constexpr int ackTimeoutMs {3000};
 constexpr char ack[] {"ok\n"};
-constexpr qint64 maxRequestSize {64 * 1024};
+constexpr qint64 maxRequestSize {64 * 1024}; // Encoded bytes, including the terminating newline.
 constexpr int requestTimeoutMs {5000};
 
 // All displays use the same settings file. Only one plain browser may restore or replace SavedTabs.
@@ -120,14 +120,22 @@ QString socketPath()
 
 void readRequest(QLocalSocket *socket, bool newWindow, const std::function<void(const SingleInstance::Request &)> &handler)
 {
+    if (socket->state() != QLocalSocket::ConnectedState) {
+        return;
+    }
     if (!socket->canReadLine()) {
-        if (socket->bytesAvailable() > maxRequestSize) {
+        if (socket->bytesAvailable() >= maxRequestSize) {
             socket->abort();
         }
         return;
     }
     // One request per connection.
-    const QByteArray line = socket->readLine(maxRequestSize);
+    // readLine reserves one byte of its limit for a trailing NUL.
+    const QByteArray line = socket->readLine(maxRequestSize + 1);
+    if (!line.endsWith('\n')) {
+        socket->abort();
+        return;
+    }
     SingleInstance::Request request;
     if (newWindow) {
         const QJsonArray fields = QJsonDocument::fromJson(line).array();
@@ -169,20 +177,24 @@ bool SingleInstance::forward(Request request)
     if (request.newWindow && !canForwardUrl(QUrl::fromUserInput(request.argument))) {
         return false;
     }
-    QLocalSocket socket;
-    socket.connectToServer(request.newWindow ? path + ".window" : path);
-    if (!socket.waitForConnected(connectTimeoutMs)) {
-        return false;
-    }
     QByteArray payload;
     if (request.newWindow) {
         const QJsonArray fields {request.argument, request.title, request.fullScreen};
         payload = QJsonDocument(fields).toJson(QJsonDocument::Compact);
     } else {
-        payload = request.argument.remove(QLatin1Char('\n')).toUtf8();
+        payload = request.argument.toUtf8();
+        if (payload.contains('\n')) {
+            return false;
+        }
     }
-    socket.write(payload + '\n');
-    if (!socket.waitForBytesWritten(connectTimeoutMs)) {
+    payload.append('\n');
+    if (payload.size() > maxRequestSize) {
+        return false;
+    }
+    QLocalSocket socket;
+    socket.connectToServer(request.newWindow ? path + ".window" : path);
+    if (!socket.waitForConnected(connectTimeoutMs) || socket.write(payload) != payload.size()
+        || !socket.waitForBytesWritten(connectTimeoutMs)) {
         return false;
     }
     // A connection can succeed through the listen backlog even if the instance is hung, so only its
@@ -234,6 +246,7 @@ bool SingleInstance::listen(QObject *parent, bool plainLaunch, const std::functi
         }
         QObject::connect(server, &QLocalServer::newConnection, server, [server, newWindow, handler] {
             while (QLocalSocket *socket = server->nextPendingConnection()) {
+                socket->setReadBufferSize(maxRequestSize);
                 QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
                 // A client that connects and never finishes its request would otherwise stay open forever.
                 QTimer::singleShot(requestTimeoutMs, socket, [socket] {
