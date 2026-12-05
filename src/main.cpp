@@ -295,6 +295,8 @@ int main(int argc, char *argv[])
     }
 
     // Before QApplication, so its plugins and the display connection are never set up as root.
+    // Keep only the directory name here. Resolve document paths with the final user's rights.
+    const QString launchDirectory = QDir::currentPath();
     const bool startedAsRoot = getuid() == 0 || geteuid() == 0;
     if (!dropElevatedPrivileges(startedAsRoot && forceNobodyRequested(argc, argv))) {
         qWarning("mx-viewer: could not drop elevated privileges");
@@ -391,7 +393,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    auto *window = new MainWindow(parser, profileOwner);
+    auto *window = new MainWindow(parser, profileOwner, launchDirectory);
     window->show();
 
     // Ensure proper cleanup on application exit

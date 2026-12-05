@@ -50,7 +50,7 @@ class MainWindow : public QMainWindow
 {
     Q_OBJECT
 public:
-    explicit MainWindow(const QCommandLineParser &argParser, bool profileOwner, QWidget *parent = nullptr);
+    explicit MainWindow(const QCommandLineParser &argParser, bool profileOwner, const QString &launchDirectory, QWidget *parent = nullptr);
     // A private window uses an off-the-record profile and writes nothing to disk.
     // restoreTabs is false for a window opened next to others, which must not take over the saved tabs.
     explicit MainWindow(const QUrl &url, bool privateMode, bool restoreTabs = true, QWidget *parent = nullptr);
@@ -242,6 +242,7 @@ private:
     void updateHistoryResults(WebView *view, const QString &filter, int page, bool keepPage);
     void connectAddress(const QAction *action);
     void displaySite(QString url = {}, const QString &title = {});
+    void displayUrl(const QUrl &url, const QString &title);
     void displaySearchResults(const QString &query);
     void openFromAddressBarText(const QString &input);
     void searchIfUnresolved(const QString &input);

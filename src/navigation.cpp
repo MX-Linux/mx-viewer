@@ -84,21 +84,25 @@ void MainWindow::finishAddressEdit()
 // Display a URL in the current view.
 void MainWindow::displaySite(QString url, const QString &title)
 {
-    finishAddressEdit();
     if (url.isEmpty()) {
         url = homeAddress;
     }
     if (QFile::exists(url)) {
         url = QFileInfo(url).absoluteFilePath();
     }
-    QUrl qurl = QUrl::fromUserInput(url);
+    displayUrl(QUrl::fromUserInput(url), title);
+}
+
+void MainWindow::displayUrl(const QUrl &url, const QString &title)
+{
+    finishAddressEdit();
     auto *view = currentWebView();
     if (!view) {
         progressBar->hide();
         setWindowTitle(title);
         return;
     }
-    view->setUrl(qurl);
+    view->setUrl(url);
     view->show();
     showProgress ? loading() : progressBar->hide();
     setWindowTitle(title);

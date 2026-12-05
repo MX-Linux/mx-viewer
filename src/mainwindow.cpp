@@ -46,7 +46,7 @@ using namespace MainWindowHelpers;
 
 QPointer<MainWindow> MainWindow::lastActiveWindow;
 
-MainWindow::MainWindow(const QCommandLineParser &argParser, bool profileOwner, QWidget *parent)
+MainWindow::MainWindow(const QCommandLineParser &argParser, bool profileOwner, const QString &launchDirectory, QWidget *parent)
     : QMainWindow(parent),
       downloadWidget {new DownloadWidget(this)},
       findBar {new FindBar(this)},
@@ -66,13 +66,15 @@ MainWindow::MainWindow(const QCommandLineParser &argParser, bool profileOwner, Q
         setToolbarsVisible(false);
     }
     const auto positional = argParser.positionalArguments();
-    const QString url = positional.value(0);
+    const QString argument = positional.value(0);
+    const QUrl url = argument.isEmpty() ? QUrl::fromUserInput(homeAddress, QDir::currentPath())
+                                        : QUrl::fromUserInput(argument, launchDirectory);
     if (!restoredTabs) {
-        displaySite(url, positional.value(1, url));
-    } else if (!url.isEmpty()) {
-        addNewTab(QUrl::fromUserInput(url, QDir::currentPath()), true);
+        displayUrl(url, positional.value(1, argument));
+    } else if (!argument.isEmpty()) {
+        addNewTab(url, true);
     }
-    setDocumentTitle(QUrl::fromUserInput(url.isEmpty() ? homeAddress : url, QDir::currentPath()), positional.value(1));
+    setDocumentTitle(url, positional.value(1));
 }
 
 MainWindow::MainWindow(const QUrl &url, bool privateMode, bool restoreTabs, QWidget *parent)
