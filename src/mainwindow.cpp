@@ -145,7 +145,7 @@ void MainWindow::init()
     });
     // Set up every page as it is added, before it loads anything.
     connect(tabWidget, &TabWidget::viewAdded, this, [this](WebView *view) { applyPageSettings(view->settings()); });
-    connect(tabWidget, &TabWidget::settingsSaveRequested, this, [this](const QUrl &url) { handleSettingsRequest(url); });
+    connect(tabWidget, &TabWidget::settingsSaveRequested, this, &MainWindow::handleSettingsRequest);
     loadSettings();
     addToolbar();
     setupBookmarkBar();
@@ -787,8 +787,48 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
     }
 }
 
+void MainWindow::confirmWindowClose(QList<QPointer<WebView>> pending)
+{
+    while (!pending.isEmpty()) {
+        QPointer<WebView> view = pending.takeFirst();
+        if (view && tabWidget->indexOf(view) >= 0 && view->url().scheme() == "mx-settings") {
+            tabWidget->confirmSettingsClose(view, [this, pending](bool accepted) {
+                if (accepted) {
+                    confirmWindowClose(pending);
+                } else {
+                    checkingSettingsOnClose = false;
+                }
+            });
+            return;
+        }
+    }
+    checkingSettingsOnClose = false;
+    settingsCloseApproved = true;
+    close();
+    settingsCloseApproved = false; // A download can still keep the window open.
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!quitting && !settingsCloseApproved) {
+        if (checkingSettingsOnClose) {
+            event->ignore();
+            return;
+        }
+        QList<QPointer<WebView>> pending;
+        for (int i = 0; i < tabWidget->count(); ++i) {
+            auto *view = qobject_cast<WebView *>(tabWidget->widget(i));
+            if (view && view->url().scheme() == "mx-settings") {
+                pending.append(view);
+            }
+        }
+        if (!pending.isEmpty()) {
+            event->ignore();
+            checkingSettingsOnClose = true;
+            confirmWindowClose(pending);
+            return;
+        }
+    }
     // The window's download list cancels the downloads it shows when it is deleted with the window.
     if (const int active = downloadWidget->activeDownloadCount(); active > 0 && !quitting) {
         QMessageBox box(this);

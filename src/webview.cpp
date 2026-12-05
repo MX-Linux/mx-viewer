@@ -408,7 +408,7 @@ bool WebPage::acceptNavigationRequest(const QUrl &url, NavigationType type, bool
         if (!mw) {
             mw = qobject_cast<MainWindow *>(QApplication::activeWindow());
         }
-        if (mw && mw->handleSettingsRequest(url)) {
+        if (mw && mw->handleSettingsRequest(url, m_webView)) {
             return false;
         }
     }

@@ -41,6 +41,8 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QWebEngineHistory>
+#include <QWebEngineScript>
+#include <QWebEngineSettings>
 #include <QAbstractButton>
 #include <QPainter>
 #include <QStyleOption>
@@ -688,61 +690,86 @@ void TabWidget::removeTab(int index)
     if (index < 0 || index >= count()) {
         return;
     }
-    auto *w = widget(index);
-    if (w) {
-        auto *webView = qobject_cast<WebView *>(w);
-        if (!webView || webView->url().scheme() != "mx-settings") {
-            finalizeRemoveTab(index);
-            return;
-        }
-        setCurrentIndex(index);
-        QPointer<WebView> settingsView = webView;
-        // Tabs can move or close while the page answers or the dialog is open, so find the tab again
-        // each time instead of trusting index.
-        auto closeSettingsTab = [this, settingsView] {
-            if (settingsView) {
-                finalizeRemoveTab(indexOf(settingsView));
-            }
-        };
-        webView->page()->runJavaScript("window.mxSettingsDirty === true", [this, settingsView, closeSettingsTab](const QVariant &result) {
-            if (!settingsView) {
-                return;
-            }
-            if (!result.toBool()) {
-                closeSettingsTab();
-                return;
-            }
-            QMessageBox box(this);
-            box.setIcon(QMessageBox::Question);
-            box.setWindowTitle(tr("Unsaved settings"));
-            box.setText(tr("Save changes before closing?"));
-            box.setStandardButtons(QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-            box.setDefaultButton(QMessageBox::Save);
-            const auto choice = box.exec();
-            if (!settingsView) {
-                return;
-            }
-            if (choice == QMessageBox::Save) {
-                // The page only builds the request; it is handled here before the tab goes, since a
-                // navigation started by the page could still be pending when the tab is deleted.
-                settingsView->page()->runJavaScript(
-                    "window.mxSettingsSaveUrl ? window.mxSettingsSaveUrl() : ''",
-                    [this, closeSettingsTab](const QVariant &result) {
-                        const QUrl url(result.toString());
-                        if (url.scheme() == "mx-settings" && url.host() == "save") {
-                            emit settingsSaveRequested(url);
-                        }
-                        closeSettingsTab();
-                    });
-                return;
-            }
-            if (choice == QMessageBox::Discard) {
-                closeSettingsTab();
-            }
-        });
+    QPointer<WebView> view = webViewAt(index);
+    if (count() == 1 || !view || view->url().scheme() != "mx-settings") {
+        finalizeRemoveTab(index);
         return;
     }
-    updateNewTabButton();
+    confirmSettingsClose(view, [this, view](bool accepted) {
+        if (accepted && view) {
+            finalizeRemoveTab(indexOf(view));
+        }
+    });
+}
+
+void TabWidget::confirmSettingsClose(WebView *view, const std::function<void(bool)> &finished)
+{
+    if (pendingSettingsChecks.contains(view)) {
+        finished(false);
+        return;
+    }
+    pendingSettingsChecks.insert(view);
+    const auto finish = [self = QPointer<TabWidget>(this), view, finished](bool accepted) {
+        if (self) {
+            self->pendingSettingsChecks.remove(view);
+            finished(accepted);
+        }
+    };
+    // Default values belong to this particular document. The application world can inspect its
+    // form even when the user has disabled page scripts.
+    const QString inspectForm = QStringLiteral(R"(
+        (() => {
+            const form = document.getElementById('settings');
+            if (location.protocol !== 'mx-settings:' || !form) return '';
+            const dirty = Array.from(form.elements).some(el => {
+                if (el.tagName === 'SELECT') return Array.from(el.options).some(o => o.selected !== o.defaultSelected);
+                if (el.tagName !== 'INPUT') return false;
+                return el.type === 'checkbox' ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
+            });
+            if (!dirty) return '';
+            const params = new URLSearchParams(new FormData(form));
+            // A disabled custom search field still holds the user's saved template.
+            params.set('customSearch', form.elements.customSearch.value);
+            return 'mx-settings://save?' + params;
+        })()
+    )");
+    view->page()->runJavaScript(inspectForm, QWebEngineScript::ApplicationWorld,
+        [this, self = QPointer<TabWidget>(this), target = QPointer<WebView>(view), finish](const QVariant &result) {
+            const QUrl nativeRequest(result.toString());
+            if (!self || !target || indexOf(target) < 0 || target->url().scheme() != "mx-settings" || nativeRequest.isEmpty()) {
+                finish(true);
+                return;
+            }
+            setCurrentIndex(indexOf(target));
+            auto *box = new QMessageBox(QMessageBox::Question, tr("Unsaved settings"), tr("Save changes before closing?"),
+                                        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->setDefaultButton(QMessageBox::Save);
+            connect(box, &QDialog::finished, this, [this, self, target, finish, nativeRequest](int choice) {
+                if (choice != QMessageBox::Save || !target || indexOf(target) < 0 || target->url().scheme() != "mx-settings") {
+                    finish(choice == QMessageBox::Discard);
+                    return;
+                }
+                const auto save = [self, target, finish](const QUrl &request) {
+                    const bool valid = self && target && self->indexOf(target) >= 0 && target->url().scheme() == "mx-settings"
+                                       && request.scheme() == "mx-settings" && request.host() == "save";
+                    if (valid) {
+                        emit self->settingsSaveRequested(request, target);
+                    }
+                    finish(valid);
+                };
+                if (!target->settings()->testAttribute(QWebEngineSettings::JavascriptEnabled)) {
+                    save(nativeRequest);
+                    return;
+                }
+                target->page()->runJavaScript(
+                    "location.protocol === 'mx-settings:' && window.mxSettingsSaveUrl ? window.mxSettingsSaveUrl() : ''",
+                    [save, nativeRequest](const QVariant &result) {
+                        save(result.toString().isEmpty() ? nativeRequest : QUrl(result.toString()));
+                    });
+            });
+            box->open();
+        });
 }
 
 void TabWidget::finalizeRemoveTab(int index)

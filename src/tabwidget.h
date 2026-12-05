@@ -65,6 +65,7 @@ public:
     // Moves a tab next to the tab whose page opened it, after the others that page opened.
     void placeAfterOpener(WebView *view, WebView *opener);
     void removeTab(int index);
+    void confirmSettingsClose(WebView *view, const std::function<void(bool)> &finished);
     void setTabIcon(int index, const QIcon &icon);
     // Sets the tab tooltip, and the text unless the tab is pinned (pinned tabs show only the icon).
     void setTabTitle(int index, const QString &title);
@@ -87,9 +88,10 @@ signals:
     // Every page added as a tab, before it starts loading.
     void viewAdded(WebView *view);
     // A settings page closed with "Save": the save request its form produced.
-    void settingsSaveRequested(const QUrl &url);
+    void settingsSaveRequested(const QUrl &url, WebView *view);
 
 private:
+    QSet<WebView *> pendingSettingsChecks;
     QTabBar *bar {};
     QStackedWidget *stack {};
     QWidget *strip {};

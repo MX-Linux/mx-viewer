@@ -81,7 +81,7 @@ public slots:
     void printPage(WebView *view);
     void openDevTools();
     void openSettings();
-    bool handleSettingsRequest(const QUrl &url);
+    bool handleSettingsRequest(const QUrl &url, WebView *view);
     bool restoreSavedTabs();
 
 protected:
@@ -92,6 +92,9 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void confirmWindowClose(QList<QPointer<WebView>> pending);
+    bool checkingSettingsOnClose {};
+    bool settingsCloseApproved {};
     AddressBar *addressBar {};
     DownloadWidget *downloadWidget {};
     QAction *addBookmark {};

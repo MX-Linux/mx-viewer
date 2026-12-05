@@ -310,10 +310,12 @@ void MainWindow::renderSettingsPage(WebView *view)
     }
     const QString ts = QString::number(QDateTime::currentMSecsSinceEpoch());
     view->setHtml(buildSettingsPageHtml(), QUrl("mx-settings://list?ts=" + ts));
-    view->show();
     tabWidget->setTabTitle(tabWidget->indexOf(view), tr("Settings"));
-    setWindowTitle(tr("Settings"));
-    updateUrl();
+    if (view == currentWebView()) {
+        view->show();
+        setWindowTitle(tr("Settings"));
+        updateUrl();
+    }
     if (!clearingCache) {
         updateCacheSize(view);
     }
@@ -380,7 +382,7 @@ void MainWindow::openSettingsPage()
     renderSettingsPage(view);
 }
 
-bool MainWindow::handleSettingsRequest(const QUrl &url)
+bool MainWindow::handleSettingsRequest(const QUrl &url, WebView *view)
 {
     if (url.scheme() != "mx-settings") {
         return false;
@@ -410,7 +412,7 @@ bool MainWindow::handleSettingsRequest(const QUrl &url)
         return true;
     }
     if (action == "list") {
-        renderSettingsPage(currentWebView());
+        renderSettingsPage(view);
         return true;
     }
     if (action != "save") {
@@ -470,7 +472,7 @@ bool MainWindow::handleSettingsRequest(const QUrl &url)
             window->applyWebSettings();
         }
     }
-    renderSettingsPage(currentWebView());
+    renderSettingsPage(view);
     return true;
 }
 
