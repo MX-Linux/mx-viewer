@@ -1,3 +1,20 @@
+mx-viewer (26.12) mx; urgency=medium
+
+  * Strip usernames and passwords from new and existing saved tab URLs.
+    Keep private page titles and icons out of bookmarks.
+  * Share logins with titled help windows. Use temporary site storage
+    for root launches and windows with JavaScript or images disabled.
+  * Keep Settings tabs from overwriting each other's changes and offer
+    to save edits when closing a window.
+  * Show the requesting site's scheme, host and port in permission prompts.
+    Refresh open History pages after deletion.
+  * Preserve address-bar edits during loads and restore the address when
+    editing ends. Update the site icon and load indicator on tab switches.
+  * Open long links from other apps in full and resolve relative document
+    paths from the launch directory when started as root.
+
+ -- Adrian <adrian@mxlinux.org>  Sat, 05 Dec 2026 18:40:08 -0500
+
 mx-viewer (26.11) mx; urgency=medium
 
   * Browse history one page at a time and search all saved visits by title
